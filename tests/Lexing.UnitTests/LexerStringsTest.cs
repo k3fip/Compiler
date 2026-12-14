@@ -44,17 +44,17 @@ public class LexerStringsTest
     }
 
     public static TheoryData<string> UnterminatedStringCases()
+    {
+        return new TheoryData<string>
         {
-            return new TheoryData<string>
-            {
-                { "\"" },
-                { "\"abc" },
-                { "\"abc\\\"" },
-                { "\"abc\n\"" },
-                { "\"abc\r\"" },
-                { "\"abc\r\n\"" },
-            };
-        }
+            { "\"" },
+            { "\"abc" },
+            { "\"abc\\\"" },
+            { "\"abc\n\"" },
+            { "\"abc\r\"" },
+            { "\"abc\r\n\"" },
+        };
+    }
 
     [Theory]
     [MemberData(nameof(UnterminatedStringCases))]
@@ -66,17 +66,17 @@ public class LexerStringsTest
     }
 
     public static TheoryData<string> InvalidEscapeSequenceCases()
+    {
+        return new TheoryData<string>
         {
-            return new TheoryData<string>
-            {
-                { "\"\\a\"" },
-                { "\"\\0\"" },
-                { "\"\\N\"" },
-                { "\"\\'\"" },
-                { "\"\\\n\"" },
-                { "\"\\" },
-            };
-        }
+            { "\"\\a\"" },
+            { "\"\\0\"" },
+            { "\"\\N\"" },
+            { "\"\\'\"" },
+            { "\"\\\n\"" },
+            { "\"\\" },
+        };
+    }
 
     [Theory]
     [MemberData(nameof(InvalidEscapeSequenceCases))]

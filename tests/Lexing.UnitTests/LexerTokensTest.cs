@@ -93,7 +93,7 @@ public class LexerTokensTest
 
     public static TheoryData<string> IdentifierCases()
     {
-    return new TheoryData<string>
+        return new TheoryData<string>
         {
             { "x" },
             { "Z" },
