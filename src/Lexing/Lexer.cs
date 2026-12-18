@@ -74,6 +74,14 @@ public sealed class Lexer
         return ReadOperatorOrDelimiter();
     }
 
+    /// <summary>
+    ///  Возвращает строку и столбец для диагностики ошибок в исходном тексте.
+    /// </summary>
+    public (int Line, int Column) GetLocation(int position)
+    {
+        return _scanner.GetLocation(position);
+    }
+
     private static bool IsIdentifierStart(char? c)
     {
         return c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or '_';
@@ -192,6 +200,8 @@ public sealed class Lexer
             ('-', _) => (TokenType.Minus, 1),
             ('*', _) => (TokenType.Star, 1),
             ('/', _) => (TokenType.Slash, 1),
+            ('%', _) => (TokenType.Percent, 1),
+            ('^', _) => (TokenType.Power, 1),
             ('(', _) => (TokenType.LeftParenthesis, 1),
             (')', _) => (TokenType.RightParenthesis, 1),
             ('{', _) => (TokenType.LeftBrace, 1),

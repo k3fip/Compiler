@@ -37,6 +37,8 @@ public class LexerTokensTest
             { "-", TokenType.Minus },
             { "*", TokenType.Star },
             { "/", TokenType.Slash },
+            { "%", TokenType.Percent },
+            { "^", TokenType.Power },
         };
     }
 

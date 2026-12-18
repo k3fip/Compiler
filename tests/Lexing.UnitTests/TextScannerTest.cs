@@ -27,6 +27,17 @@ public class TextScannerTest
     }
 
     [Fact]
+    public void Handles_large_offsets_after_advancing()
+    {
+        TextScanner scanner = new("abc");
+        scanner.Advance();
+
+        Assert.Null(scanner.Peek(int.MaxValue));
+        scanner.Advance(int.MaxValue);
+        Assert.Equal(3, scanner.Position);
+    }
+
+    [Fact]
     public void Cannot_move_or_look_backwards()
     {
         TextScanner scanner = new("a");

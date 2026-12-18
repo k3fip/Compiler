@@ -23,15 +23,14 @@ public sealed class TextScanner
     {
         ArgumentOutOfRangeException.ThrowIfNegative(offset);
 
-        int index = Position + offset;
-        return index < _text.Length ? _text[index] : null;
+        return offset < _text.Length - Position ? _text[Position + offset] : null;
     }
 
     public void Advance(int count = 1)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
 
-        Position = Math.Min(Position + count, _text.Length);
+        Position += Math.Min(count, _text.Length - Position);
     }
 
     /// <summary>

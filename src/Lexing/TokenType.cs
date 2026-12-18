@@ -126,6 +126,16 @@ public enum TokenType
     Slash,
 
     /// <summary>
+    ///  Остаток от деления.
+    /// </summary>
+    Percent,
+
+    /// <summary>
+    ///  Возведение в степень.
+    /// </summary>
+    Power,
+
+    /// <summary>
     ///  Оператор ==.
     /// </summary>
     Equal,
