@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Lexing/Lexing.csproj" />
     <Project Path="src/Parsing/Parsing.csproj" />
+    <Project Path="src/Ast/Ast.csproj" />
     <Project Path="src/Interpreter/Interpreter.csproj" />
   </Folder>
   <Folder Name="/tests/">

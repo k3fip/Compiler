@@ -1,3 +1,5 @@
+using Ast;
+
 using Parsing.UnitTests.Helpers;
 
 using Xunit;
@@ -9,38 +11,73 @@ public class ParserStatementsTest
     [Fact]
     public void Allows_empty_main()
     {
-        Assert.Empty(ParserRunner.Parse("proc main() {}"));
+        ProgramNode program = ParserRunner.Parse("proc main() {}");
+
+        ProcedureDeclaration procedure = Assert.IsType<ProcedureDeclaration>(
+            Assert.Single(program.Declarations));
+
+        Assert.Empty(procedure.Body.Statements);
     }
 
     [Fact]
     public void Preserves_values_and_positions_in_source_order()
     {
         const string source = "proc main() { print(7 + 3); 9; }";
-        Instruction[] expected =
-        [
-            new(Operation.Push, 20, 7),
-            new(Operation.Push, 24, 3),
-            new(Operation.Add, 22),
-            new(Operation.Print, 14),
-            new(Operation.Push, 28, 9),
-            new(Operation.Discard, 29),
-        ];
 
-        Assert.Equal(expected, ParserRunner.Parse(source));
+        ProgramNode program = ParserRunner.Parse(source);
+
+        ProcedureDeclaration procedure = Assert.IsType<ProcedureDeclaration>(
+            Assert.Single(program.Declarations));
+
+        IReadOnlyList<Statement> statements = procedure.Body.Statements;
+
+        Assert.Equal(2, statements.Count);
+
+        PrintStatement print = Assert.IsType<PrintStatement>(statements[0]);
+        Assert.Equal(14, print.Position);
+
+        BinaryExpression addition = Assert.IsType<BinaryExpression>(print.Expression);
+        Assert.Equal(22, addition.Position);
+        Assert.Equal(BinaryOperator.Add, addition.Operator);
+
+        IntegerLiteralExpression left = Assert.IsType<IntegerLiteralExpression>(addition.Left);
+        Assert.Equal(20, left.Position);
+        Assert.Equal(7, left.Value);
+
+        IntegerLiteralExpression right = Assert.IsType<IntegerLiteralExpression>(addition.Right);
+        Assert.Equal(24, right.Position);
+        Assert.Equal(3, right.Value);
+
+        ExpressionStatement expression = Assert.IsType<ExpressionStatement>(statements[1]);
+        IntegerLiteralExpression literal = Assert.IsType<IntegerLiteralExpression>(expression.Expression);
+
+        Assert.Equal(28, literal.Position);
+        Assert.Equal(9, literal.Value);
     }
 
     [Fact]
     public void Emits_read_commands_without_requesting_input()
     {
         const string source = "proc main() { readInt(); print(readInt()); }";
-        Instruction[] expected =
-        [
-            new(Operation.Read, 14),
-            new(Operation.Discard, 23),
-            new(Operation.Read, 31),
-            new(Operation.Print, 25),
-        ];
 
-        Assert.Equal(expected, ParserRunner.Parse(source));
+        ProgramNode program = ParserRunner.Parse(source);
+
+        ProcedureDeclaration procedure = Assert.IsType<ProcedureDeclaration>(
+            Assert.Single(program.Declarations));
+
+        IReadOnlyList<Statement> statements = procedure.Body.Statements;
+
+        Assert.Equal(2, statements.Count);
+
+        ExpressionStatement expression = Assert.IsType<ExpressionStatement>(statements[0]);
+        ReadIntegerExpression firstRead = Assert.IsType<ReadIntegerExpression>(expression.Expression);
+
+        Assert.Equal(14, firstRead.Position);
+
+        PrintStatement print = Assert.IsType<PrintStatement>(statements[1]);
+        Assert.Equal(25, print.Position);
+
+        ReadIntegerExpression secondRead = Assert.IsType<ReadIntegerExpression>(print.Expression);
+        Assert.Equal(31, secondRead.Position);
     }
 }

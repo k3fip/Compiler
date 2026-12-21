@@ -6,5 +6,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Lexing/Lexing.csproj" />
+    <ProjectReference Include="..\Ast\Ast.csproj" />
   </ItemGroup>
 </Project>

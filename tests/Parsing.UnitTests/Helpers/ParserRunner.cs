@@ -1,10 +1,12 @@
+using Ast;
+
 using Lexing;
 
 namespace Parsing.UnitTests.Helpers;
 
 public static class ParserRunner
 {
-    public static IReadOnlyList<Instruction> Parse(string source)
+    public static ProgramNode Parse(string source)
     {
         Lexer lexer = new(source);
         Parser parser = new(lexer);

@@ -1,3 +1,5 @@
+using Ast;
+
 using Parsing.UnitTests.Helpers;
 
 using Xunit;
@@ -6,31 +8,37 @@ namespace Parsing.UnitTests;
 
 public class ParserExpressionsTest
 {
-    public static TheoryData<string, Operation[]> ExpressionCases()
+    public static TheoryData<string, string> ExpressionCases()
     {
-        return new TheoryData<string, Operation[]>
+        return new TheoryData<string, string>
         {
-            { "1 + 2 * 3", [Operation.Push, Operation.Push, Operation.Push, Operation.Multiply, Operation.Add] },
-            { "(1 + 2) * 3", [Operation.Push, Operation.Push, Operation.Add, Operation.Push, Operation.Multiply] },
-            { "9 - 3 - 1", [Operation.Push, Operation.Push, Operation.Subtract, Operation.Push, Operation.Subtract] },
-            { "9 / 3 % 2", [Operation.Push, Operation.Push, Operation.Divide, Operation.Push, Operation.Remainder] },
-            { "2 ^ 3 ^ 4", [Operation.Push, Operation.Push, Operation.Push, Operation.Power, Operation.Power] },
-            { "-2 ^ 2", [Operation.Push, Operation.Push, Operation.Power, Operation.Negate] },
-            { "(-2) ^ 2", [Operation.Push, Operation.Negate, Operation.Push, Operation.Power] },
-            { "--+7", [Operation.Push, Operation.Negate, Operation.Negate] },
-            { "readInt() - 3", [Operation.Read, Operation.Push, Operation.Subtract] },
-            { "1 / 0", [Operation.Push, Operation.Push, Operation.Divide] },
-            { "2 ^ -1", [Operation.Push, Operation.Push, Operation.Negate, Operation.Power] },
+            { "1 + 2 * 3", "(Add 1 (Multiply 2 3))" },
+            { "(1 + 2) * 3", "(Multiply (Add 1 2) 3)" },
+            { "9 - 3 - 1", "(Subtract (Subtract 9 3) 1)" },
+            { "9 / 3 % 2", "(Remainder (Divide 9 3) 2)" },
+            { "2 ^ 3 ^ 4", "(Power 2 (Power 3 4))" },
+            { "-2 ^ 2", "(Negate (Power 2 2))" },
+            { "(-2) ^ 2", "(Power (Negate 2) 2)" },
+            { "--+7", "(Negate (Negate (Plus 7)))" },
+            { "readInt() - 3", "(Subtract readInt 3)" },
+            { "1 / 0", "(Divide 1 0)" },
+            { "2 ^ -1", "(Power 2 (Negate 1))" },
         };
     }
 
     [Theory]
     [MemberData(nameof(ExpressionCases))]
-    public void Emits_operations_in_postfix_order(string expression, Operation[] expected)
+    public void Preserves_expression_structure(string expression, string expected)
     {
-        IReadOnlyList<Instruction> instructions = ParserRunner.Parse($"proc main() {{ {expression}; }}");
+        ProgramNode program = ParserRunner.Parse($"proc main() {{ {expression}; }}");
 
-        Assert.Equal(expected.Append(Operation.Discard), instructions.Select(instruction => instruction.Operation));
+        ProcedureDeclaration procedure = Assert.IsType<ProcedureDeclaration>(
+            Assert.Single(program.Declarations));
+
+        ExpressionStatement statement = Assert.IsType<ExpressionStatement>(
+            Assert.Single(procedure.Body.Statements));
+
+        Assert.Equal(expected, Describe(statement.Expression));
     }
 
     public static TheoryData<string, int> IntegerCases()
@@ -48,10 +56,32 @@ public class ParserExpressionsTest
     [MemberData(nameof(IntegerCases))]
     public void Stores_integer_value(string expression, int expected)
     {
-        IReadOnlyList<Instruction> instructions = ParserRunner.Parse($"proc main() {{ {expression}; }}");
+        ProgramNode program = ParserRunner.Parse($"proc main() {{ {expression}; }}");
 
-        Assert.Equal(new Instruction(Operation.Push, 14, expected), instructions[0]);
-        Assert.Equal(Operation.Discard, instructions[1].Operation);
-        Assert.Equal(2, instructions.Count);
+        ProcedureDeclaration procedure = Assert.IsType<ProcedureDeclaration>(
+            Assert.Single(program.Declarations));
+
+        ExpressionStatement statement = Assert.IsType<ExpressionStatement>(
+            Assert.Single(procedure.Body.Statements));
+
+        IntegerLiteralExpression literal = Assert.IsType<IntegerLiteralExpression>(
+            statement.Expression);
+
+        Assert.Equal(14, literal.Position);
+        Assert.Equal(expected, literal.Value);
+    }
+
+    private static string Describe(Expression expression)
+    {
+        return expression switch
+        {
+            IntegerLiteralExpression literal => literal.Value.ToString(),
+            ReadIntegerExpression => "readInt",
+            UnaryExpression unary =>
+                $"({unary.Operator} {Describe(unary.Operand)})",
+            BinaryExpression binary =>
+                $"({binary.Operator} {Describe(binary.Left)} {Describe(binary.Right)})",
+            _ => throw new InvalidOperationException("Unknown expression type"),
+        };
     }
 }

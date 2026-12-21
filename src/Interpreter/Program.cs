@@ -1,5 +1,7 @@
 using System.Text;
 
+using Ast;
+
 using Lexing;
 
 using Parsing;
@@ -48,10 +50,10 @@ public static class Program
     private static int RunProgram(Lexer lexer, TextReader input, TextWriter output, TextWriter error)
     {
         Parser parser = new(lexer);
-        IReadOnlyList<Instruction> instructions = parser.ParseProgram();
+        ProgramNode program = parser.ParseProgram();
         try
         {
-            Evaluator.Execute(instructions, input, output);
+            Evaluator.Execute(program, input, output);
             return 0;
         }
         catch (RuntimeException ex)

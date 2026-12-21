@@ -1,5 +1,6 @@
 using System.Globalization;
 
+using Ast;
 using Parsing;
 
 namespace Interpreter;
@@ -7,50 +8,123 @@ namespace Interpreter;
 /// <summary>
 ///  Выполняет команды программы, сохраняя промежуточные значения в стеке.
 /// </summary>
-internal static class Evaluator
+internal sealed class Evaluator : IAstVisitor
 {
-    public static void Execute(IReadOnlyList<Instruction> instructions, TextReader input, TextWriter output)
+    private readonly Stack<int> _values = new();
+    private readonly TextReader _input;
+    private readonly TextWriter _output;
+
+    public Evaluator(TextReader input, TextWriter output)
     {
-        Stack<int> values = new();
-        foreach (Instruction instruction in instructions)
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(output);
+
+        _input = input;
+        _output = output;
+    }
+
+    public void Visit(IntegerLiteralExpression node)
+    {
+        _values.Push(node.Value);
+    }
+
+    public void Visit(ReadIntegerExpression node)
+    {
+        try
         {
-            try
-            {
-                switch (instruction.Operation)
-                {
-                    case Operation.Push:
-                        values.Push(instruction.Value);
-                        break;
-                    case Operation.Read:
-                        values.Push(ReadInteger(input));
-                        break;
-                    case Operation.Print:
-                        output.WriteLine(values.Pop().ToString(CultureInfo.InvariantCulture));
-                        break;
-                    case Operation.Discard:
-                        values.Pop();
-                        break;
-                    case Operation.Negate:
-                        values.Push(checked(-values.Pop()));
-                        break;
-                    default:
-                        int right = values.Pop();
-                        int left = values.Pop();
-                        values.Push(EvaluateBinary(instruction.Operation, left, right));
-                        break;
-                }
-            }
-            catch (Exception ex) when (ex is ArithmeticException or FormatException)
-            {
-                string reason = ex switch
-                {
-                    OverflowException => "Integer overflow",
-                    DivideByZeroException => "Division by zero",
-                    _ => ex.Message,
-                };
-                throw new RuntimeException(reason, instruction.Position, ex);
-            }
+            _values.Push(ReadInteger(_input));
         }
+        catch (FormatException ex)
+        {
+            throw CreateRuntimeException(ex, node.Position);
+        }
+    }
+
+    public void Visit(UnaryExpression node)
+    {
+        node.Operand.Accept(this);
+
+        int operand = _values.Pop();
+
+        try
+        {
+            int result = node.Operator switch
+            {
+                UnaryOperator.Plus => operand,
+                UnaryOperator.Negate => checked(-operand),
+                _ => throw new InvalidOperationException("Unknown unary operation"),
+            };
+
+            _values.Push(result);
+        }
+        catch (OverflowException ex)
+        {
+            throw CreateRuntimeException(ex, node.Position);
+        }
+    }
+
+    public void Visit(BinaryExpression node)
+    {
+        node.Left.Accept(this);
+        node.Right.Accept(this);
+
+        int right = _values.Pop();
+        int left = _values.Pop();
+
+        try
+        {
+            int result = EvaluateBinary(node.Operator, left, right);
+            _values.Push(result);
+        }
+        catch (ArithmeticException ex)
+        {
+            throw CreateRuntimeException(ex, node.Position);
+        }
+    }
+
+    public void Visit(ProgramNode node)
+    {
+        foreach (Declaration declaration in node.Declarations)
+        {
+            declaration.Accept(this);
+        }
+    }
+
+    public void Visit(ProcedureDeclaration node)
+    {
+        node.Body.Accept(this);
+    }
+
+    public void Visit(BlockStatement node)
+    {
+        foreach (Statement statement in node.Statements)
+        {
+            statement.Accept(this);
+        }
+    }
+
+    public void Visit(ExpressionStatement node)
+    {
+        node.Expression.Accept(this);
+        _values.Pop();
+    }
+
+    public void Visit(PrintStatement node)
+    {
+        node.Expression.Accept(this);
+
+        int value = _values.Pop();
+        _output.WriteLine(value.ToString(CultureInfo.InvariantCulture));
+    }
+
+    public static void Execute(ProgramNode program, TextReader input, TextWriter output)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(output);
+
+        Evaluator evaluator = new(input, output);
+        program.Accept(evaluator);
     }
 
     private static int ReadInteger(TextReader input)
@@ -66,20 +140,20 @@ internal static class Evaluator
         return value;
     }
 
-    private static int EvaluateBinary(Operation operation, int left, int right)
+    private static int EvaluateBinary(BinaryOperator operation, int left, int right)
     {
         checked
         {
             return operation switch
             {
-                Operation.Add => left + right,
-                Operation.Subtract => left - right,
-                Operation.Multiply => left * right,
-                Operation.Divide => left / right,
+                BinaryOperator.Add => left + right,
+                BinaryOperator.Subtract => left - right,
+                BinaryOperator.Multiply => left * right,
+                BinaryOperator.Divide => left / right,
 
                 // Для int.MinValue и -1 остаток равен нулю, хотя частное не помещается в int.
-                Operation.Remainder => (int)((long)left % right),
-                Operation.Power => Power(left, right),
+                BinaryOperator.Remainder => (int)((long)left % right),
+                BinaryOperator.Power => Power(left, right),
                 _ => throw new InvalidOperationException("Unknown binary operation"),
             };
         }
@@ -108,5 +182,17 @@ internal static class Evaluator
         }
 
         return result;
+    }
+
+    private static RuntimeException CreateRuntimeException(Exception ex, int position)
+    {
+        string reason = ex switch
+        {
+            OverflowException => "Integer overflow",
+            DivideByZeroException => "Division by zero",
+            _ => ex.Message,
+        };
+
+        return new RuntimeException(reason, position, ex);
     }
 }

@@ -1,17 +1,17 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 
+using Ast;
 using Lexing;
 
 namespace Parsing;
 
 /// <summary>
-///  Разбирает программу целиком. Каждую операцию записывает после её операндов.
+///  Разбирает программу целиком. Строит абстрактное синтаксическое дерево
 /// </summary>
 public sealed class Parser
 {
     private readonly Lexer _lexer;
-    private readonly List<Instruction> _instructions = [];
     private Token _current;
 
     public Parser(Lexer lexer)
@@ -20,91 +20,120 @@ public sealed class Parser
         _current = lexer.ReadToken();
     }
 
-    public IReadOnlyList<Instruction> ParseProgram()
+    public ProgramNode ParseProgram()
     {
-        Expect(TokenType.Proc, "proc");
+        Token proc = Expect(TokenType.Proc, "proc");
+
         if (!IsName("main"))
         {
             throw CreateError("Expected 'main'");
         }
 
-        Advance();
+        Token main = Advance();
+
         Expect(TokenType.LeftParenthesis, "(");
         Expect(TokenType.RightParenthesis, ")");
-        ParseBlock();
+
+        BlockStatement body = ParseBlock();
+
         if (_current.Type != TokenType.EndOfFile)
         {
             throw CreateError("Expected end of file");
         }
 
-        return _instructions;
+        ProcedureDeclaration procedure = new(proc.Position, main.Value, body);
+        List<Declaration> declarations = [procedure];
+
+        return new ProgramNode(proc.Position, declarations);
     }
 
-    private void ParseBlock()
+    private BlockStatement ParseBlock()
     {
+        int position = _current.Position;
         Expect(TokenType.LeftBrace, "{");
+        List<Statement> statements = [];
+
         while (_current.Type is not (TokenType.RightBrace or TokenType.EndOfFile))
         {
-            ParseStatement();
+            statements.Add(ParseStatement());
         }
 
         Expect(TokenType.RightBrace, "}");
+
+        return new BlockStatement(position, statements);
     }
 
-    private void ParseStatement()
+    private Statement ParseStatement()
     {
+        Statement statement;
+
         if (IsName("print"))
         {
-            ParsePrintStatement();
+            statement = ParsePrintStatement();
         }
         else
         {
-            ParseExpression();
-            _instructions.Add(new Instruction(Operation.Discard, _current.Position));
+            Expression expression = ParseExpression();
+            statement = new ExpressionStatement(expression.Position, expression);
         }
 
         Expect(TokenType.Semicolon, ";");
+
+        return statement;
     }
 
-    private void ParsePrintStatement()
+    private PrintStatement ParsePrintStatement()
     {
         Token print = Advance();
         Expect(TokenType.LeftParenthesis, "(");
-        ParseExpression();
+        Expression expression = ParseExpression();
         Expect(TokenType.RightParenthesis, ")");
-        _instructions.Add(new Instruction(Operation.Print, print.Position));
+
+        return new PrintStatement(print.Position, expression);
     }
 
-    private void ParseExpression()
+    private Expression ParseExpression()
     {
-        ParseMultiplicativeExpression();
+        Expression left = ParseMultiplicativeExpression();
+
         while (_current.Type is TokenType.Plus or TokenType.Minus)
         {
             Token operatorToken = Advance();
-            ParseMultiplicativeExpression();
-            Operation operation = operatorToken.Type == TokenType.Plus ? Operation.Add : Operation.Subtract;
-            _instructions.Add(new Instruction(operation, operatorToken.Position));
+            Expression right = ParseMultiplicativeExpression();
+
+            BinaryOperator operation = operatorToken.Type == TokenType.Plus
+                ? BinaryOperator.Add
+                : BinaryOperator.Subtract;
+
+            left = new BinaryExpression(operatorToken.Position, operation, left, right);
         }
+
+        return left;
     }
 
-    private void ParseMultiplicativeExpression()
+    private Expression ParseMultiplicativeExpression()
     {
-        ParseUnaryExpression();
+        Expression left = ParseUnaryExpression();
+
         while (_current.Type is TokenType.Star or TokenType.Slash or TokenType.Percent)
         {
             Token operatorToken = Advance();
-            ParseUnaryExpression();
-            Operation operation = operatorToken.Type switch
+            Expression right = ParseUnaryExpression();
+
+            BinaryOperator operation = operatorToken.Type switch
             {
-                TokenType.Star => Operation.Multiply,
-                TokenType.Slash => Operation.Divide,
-                _ => Operation.Remainder,
+                TokenType.Star => BinaryOperator.Multiply,
+                TokenType.Slash => BinaryOperator.Divide,
+                _ => BinaryOperator.Remainder,
             };
-            _instructions.Add(new Instruction(operation, operatorToken.Position));
+
+            left = new BinaryExpression(operatorToken.Position, operation, left, right);
         }
+
+        return left;
     }
 
-    private void ParseUnaryExpression()
+    private Expression ParseUnaryExpression()
     {
         if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
         {
@@ -113,8 +142,7 @@ public sealed class Parser
 
         if (_current.Type is not (TokenType.Minus or TokenType.Plus))
         {
-            ParsePowerExpression();
-            return;
+            return ParsePowerExpression();
         }
 
         Token sign = Advance();
@@ -128,29 +156,32 @@ public sealed class Parser
                 throw CreateError("Integer literal out of range", literal.Position);
             }
 
-            _instructions.Add(new Instruction(Operation.Push, sign.Position, int.MinValue));
-            return;
+            return new IntegerLiteralExpression(sign.Position, int.MinValue);
         }
 
-        ParseUnaryExpression();
-        if (sign.Type == TokenType.Minus)
-        {
-            _instructions.Add(new Instruction(Operation.Negate, sign.Position));
-        }
+        Expression operand = ParseUnaryExpression();
+
+        UnaryOperator operation = sign.Type == TokenType.Minus
+            ? UnaryOperator.Negate
+            : UnaryOperator.Plus;
+
+        return new UnaryExpression(sign.Position, operation, operand);
     }
 
-    private void ParsePowerExpression()
+    private Expression ParsePowerExpression()
     {
-        ParsePrimaryExpression();
+        Expression left = ParsePrimaryExpression();
         if (_current.Type == TokenType.Power)
         {
             Token power = Advance();
-            ParseUnaryExpression();
-            _instructions.Add(new Instruction(Operation.Power, power.Position));
+            Expression right = ParseUnaryExpression();
+            return new BinaryExpression(power.Position, BinaryOperator.Power, left, right);
         }
+
+        return left;
     }
 
-    private void ParsePrimaryExpression()
+    private Expression ParsePrimaryExpression()
     {
         if (_current.Type == TokenType.IntegerLiteral)
         {
@@ -160,20 +191,21 @@ public sealed class Parser
             }
 
             Token literal = Advance();
-            _instructions.Add(new Instruction(Operation.Push, literal.Position, value));
+            return new IntegerLiteralExpression(literal.Position, value);
         }
         else if (_current.Type == TokenType.LeftParenthesis)
         {
             Advance();
-            ParseExpression();
+            Expression expression = ParseExpression();
             Expect(TokenType.RightParenthesis, ")");
+            return expression;
         }
         else if (IsName("readInt"))
         {
             Token read = Advance();
             Expect(TokenType.LeftParenthesis, "(");
             Expect(TokenType.RightParenthesis, ")");
-            _instructions.Add(new Instruction(Operation.Read, read.Position));
+            return new ReadIntegerExpression(read.Position);
         }
         else
         {
@@ -193,14 +225,14 @@ public sealed class Parser
         return previous;
     }
 
-    private void Expect(TokenType type, string spelling)
+    private Token Expect(TokenType type, string spelling)
     {
         if (_current.Type != type)
         {
             throw CreateError($"Expected '{spelling}'");
         }
 
-        Advance();
+        return Advance();
     }
 
     private SyntaxException CreateError(string reason, int? position = null)
