@@ -19,6 +19,12 @@ public sealed class RuntimeException : Exception
     {
     }
 
+    public RuntimeException(string reason, int position)
+        : base(reason)
+    {
+        Position = position;
+    }
+
     public RuntimeException(string reason, int position, Exception innerException)
         : base(reason, innerException)
     {

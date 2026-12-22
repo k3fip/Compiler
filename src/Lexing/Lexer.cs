@@ -10,6 +10,7 @@ public sealed class Lexer
     private static readonly Dictionary<string, TokenType> Keywords = new(StringComparer.Ordinal)
     {
         ["var"] = TokenType.Var,
+        ["const"] = TokenType.Const,
         ["record"] = TokenType.Record,
         ["int"] = TokenType.IntType,
         ["string"] = TokenType.StringType,

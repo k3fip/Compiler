@@ -23,35 +23,102 @@ public sealed class Parser
 
     public ProgramNode ParseProgram()
     {
-        Token proc = Expect(TokenType.Proc, "proc");
+        int position = _current.Position;
+        List<Declaration> declarations = [];
+        bool hasMain = false;
 
-        if (!IsName("main"))
+        do
         {
-            throw CreateError("Expected 'main'");
+            ProcedureDeclaration procedure = ParseSubroutine();
+            if (procedure.Name == "main")
+            {
+                if (hasMain)
+                {
+                    throw CreateError("Duplicate 'main'", procedure.Position);
+                }
+
+                if (procedure.ReturnsValue || procedure.Parameters.Count != 0)
+                {
+                    throw CreateError("Expected 'proc main()'", procedure.Position);
+                }
+
+                hasMain = true;
+            }
+
+            declarations.Add(procedure);
         }
-
-        Token main = Advance();
-
-        Expect(TokenType.LeftParenthesis, "(");
-        Expect(TokenType.RightParenthesis, ")");
-
-        BlockStatement body = ParseBlock();
+        while (_current.Type is TokenType.Proc or TokenType.Func);
 
         if (_current.Type != TokenType.EndOfFile)
         {
             throw CreateError("Expected end of file");
         }
 
-        ProcedureDeclaration procedure = new(proc.Position, main.Value, body);
-        List<Declaration> declarations = [procedure];
+        if (!hasMain)
+        {
+            throw CreateError("Expected 'main'");
+        }
 
-        return new ProgramNode(proc.Position, declarations);
+        return new ProgramNode(position, declarations);
+    }
+
+    private ProcedureDeclaration ParseSubroutine()
+    {
+        int position = _current.Position;
+        bool returnsValue = Match(TokenType.Func);
+        if (!returnsValue)
+        {
+            Expect(TokenType.Proc, "proc");
+        }
+
+        (string name, List<Parameter> parameters) = ParseSignature();
+        if (returnsValue)
+        {
+            ParseTypeAnnotation();
+        }
+
+        return new ProcedureDeclaration(position, name, parameters, returnsValue, ParseBlock());
+    }
+
+    private (string Name, List<Parameter> Parameters) ParseSignature()
+    {
+        Token name = ExpectName();
+        Expect(TokenType.LeftParenthesis, "(");
+        List<Parameter> parameters = [];
+        if (_current.Type != TokenType.RightParenthesis)
+        {
+            do
+            {
+                parameters.Add(ParseParameter());
+            }
+            while (Match(TokenType.Comma));
+        }
+
+        Expect(TokenType.RightParenthesis, ")");
+        return (name.Value, parameters);
+    }
+
+    private Parameter ParseParameter()
+    {
+        Token name = ExpectName();
+        ParseTypeAnnotation();
+        return new Parameter(name.Position, name.Value);
+    }
+
+    private void ParseTypeAnnotation()
+    {
+        Expect(TokenType.Colon, ":");
+        Expect(TokenType.IntType, "int");
     }
 
     private BlockStatement ParseBlock()
     {
-        int position = _current.Position;
-        Expect(TokenType.LeftBrace, "{");
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        {
+            throw CreateError("Block nesting is too deep");
+        }
+
+        int position = Expect(TokenType.LeftBrace, "{").Position;
         List<Statement> statements = [];
 
         while (_current.Type is not (TokenType.RightBrace or TokenType.EndOfFile))
@@ -60,28 +127,60 @@ public sealed class Parser
         }
 
         Expect(TokenType.RightBrace, "}");
-
         return new BlockStatement(position, statements);
     }
 
     private Statement ParseStatement()
     {
-        Statement statement;
+        if (_current.Type == TokenType.LeftBrace)
+        {
+            return ParseBlock();
+        }
 
-        if (IsName("print"))
+        Statement statement = _current.Type switch
         {
-            statement = ParsePrintStatement();
-        }
-        else
-        {
-            int position = _current.Position;
-            Expression expression = ParseExpression();
-            statement = new ExpressionStatement(position, expression);
-        }
+            TokenType.Var or TokenType.Const => ParseVariableDeclaration(),
+            TokenType.Return => ParseReturnStatement(),
+            TokenType.Identifier when IsName("print") => ParsePrintStatement(),
+            _ => ParseExpressionStatement(),
+        };
 
         Expect(TokenType.Semicolon, ";");
-
         return statement;
+    }
+
+    private VariableDeclarationStatement ParseVariableDeclaration()
+    {
+        Token keyword = Advance();
+        Token name = ExpectName();
+        ParseTypeAnnotation();
+        Expect(TokenType.Assign, "=");
+        bool isConstant = keyword.Type == TokenType.Const;
+        return new VariableDeclarationStatement(keyword.Position, name.Value, isConstant, ParseExpression());
+    }
+
+    private ReturnStatement ParseReturnStatement()
+    {
+        Token keyword = Advance();
+        Expression? value = _current.Type == TokenType.Semicolon ? null : ParseExpression();
+        return new ReturnStatement(keyword.Position, value);
+    }
+
+    private Statement ParseExpressionStatement()
+    {
+        int position = _current.Position;
+        Expression expression = ParseExpression();
+        if (!Match(TokenType.Assign))
+        {
+            return new ExpressionStatement(position, expression);
+        }
+
+        if (expression is not VariableExpression variable || variable.Position != position)
+        {
+            throw CreateError("Expected a variable name before '='", position);
+        }
+
+        return new AssignmentStatement(position, variable.Name, ParseExpression());
     }
 
     private PrintStatement ParsePrintStatement()
@@ -209,10 +308,55 @@ public sealed class Parser
             Expect(TokenType.RightParenthesis, ")");
             return new ReadIntegerExpression(read.Position);
         }
+        else if (_current.Type == TokenType.Identifier && !IsName("print"))
+        {
+            Token name = Advance();
+            if (!Match(TokenType.LeftParenthesis))
+            {
+                return new VariableExpression(name.Position, name.Value);
+            }
+
+            List<Expression> arguments = _current.Type == TokenType.RightParenthesis ? [] : ParseArguments();
+            Expect(TokenType.RightParenthesis, ")");
+            return new CallExpression(name.Position, name.Value, arguments);
+        }
         else
         {
-            throw CreateError("Expected an integer, 'readInt()' or '('");
+            throw CreateError("Expected an integer, a name or '('");
         }
+    }
+
+    private List<Expression> ParseArguments()
+    {
+        List<Expression> arguments = [];
+        do
+        {
+            arguments.Add(ParseExpression());
+        }
+        while (Match(TokenType.Comma));
+
+        return arguments;
+    }
+
+    private Token ExpectName()
+    {
+        if (_current.Type != TokenType.Identifier || IsName("print") || IsName("readInt"))
+        {
+            throw CreateError("Expected an identifier");
+        }
+
+        return Advance();
+    }
+
+    private bool Match(TokenType type)
+    {
+        if (_current.Type != type)
+        {
+            return false;
+        }
+
+        Advance();
+        return true;
     }
 
     private bool IsName(string name)

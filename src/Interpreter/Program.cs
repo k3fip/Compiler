@@ -58,6 +58,12 @@ public static class Program
             Evaluator.Execute(program, input, output);
             return 0;
         }
+        catch (SemanticException ex)
+        {
+            (int line, int column) = lexer.GetLocation(ex.Position);
+            error.WriteLine($"Semantic error at line {line}, column {column}: {ex.Message}");
+            return 1;
+        }
         catch (RuntimeException ex)
         {
             (int line, int column) = lexer.GetLocation(ex.Position);

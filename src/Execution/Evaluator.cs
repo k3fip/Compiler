@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 using Ast;
 
@@ -11,50 +12,79 @@ public sealed class Evaluator : IAstVisitor
 {
     private readonly Stack<int> _values = new();
     private readonly Stack<Action> _pending = new();
+    private readonly Stack<Dictionary<string, int>> _scopes = new();
+    private readonly IReadOnlyDictionary<string, ProcedureDeclaration> _procedures;
     private readonly TextReader _input;
     private readonly TextWriter _output;
+    private bool _returned;
+    private int? _returnValue;
 
-    private Evaluator(TextReader input, TextWriter output)
+    private Evaluator(
+        IReadOnlyDictionary<string, ProcedureDeclaration> procedures,
+        TextReader input,
+        TextWriter output)
     {
-        ArgumentNullException.ThrowIfNull(input);
-        ArgumentNullException.ThrowIfNull(output);
-
+        _procedures = procedures;
         _input = input;
         _output = output;
+        _scopes.Push(new Dictionary<string, int>(StringComparer.Ordinal));
     }
 
     public static void Execute(ProgramNode program, TextReader input, TextWriter output)
     {
         ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(output);
 
-        Evaluator evaluator = new(input, output);
+        ProgramValidator validator = new();
+        Evaluator evaluator = new(validator.Validate(program), input, output);
         program.Accept(evaluator);
     }
 
     public void Visit(ProgramNode node)
     {
-        foreach (Declaration declaration in node.Declarations)
-        {
-            declaration.Accept(this);
-        }
+        _procedures["main"].Accept(this);
     }
 
     public void Visit(ProcedureDeclaration node)
     {
-        node.Body.Accept(this);
+        ExecuteBlock(node.Body);
     }
 
     public void Visit(BlockStatement node)
     {
-        foreach (Statement statement in node.Statements)
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
         {
-            statement.Accept(this);
+            throw new RuntimeException("Block nesting is too deep", node.Position);
         }
+
+        _scopes.Push(new Dictionary<string, int>(StringComparer.Ordinal));
+        ExecuteBlock(node);
+        _scopes.Pop();
+    }
+
+    public void Visit(VariableDeclarationStatement node)
+    {
+        int value = EvaluateExpression(node.Initializer);
+        _scopes.Peek().Add(node.Name, value);
+    }
+
+    public void Visit(AssignmentStatement node)
+    {
+        int value = EvaluateExpression(node.Value);
+        FindScope(node.Name)[node.Name] = value;
+    }
+
+    public void Visit(ReturnStatement node)
+    {
+        _returnValue = node.Value is null ? null : EvaluateExpression(node.Value);
+        _returned = true;
     }
 
     public void Visit(ExpressionStatement node)
     {
-        EvaluateExpression(node.Expression);
+        ExecuteExpression(node.Expression);
+        _values.Clear();
     }
 
     public void Visit(PrintStatement node)
@@ -80,6 +110,21 @@ public sealed class Evaluator : IAstVisitor
         }
     }
 
+    public void Visit(VariableExpression node)
+    {
+        _values.Push(FindScope(node.Name)[node.Name]);
+    }
+
+    public void Visit(CallExpression node)
+    {
+        _pending.Push(() => ApplyCall(node));
+        for (int i = node.Arguments.Count - 1; i >= 0; --i)
+        {
+            Expression argument = node.Arguments[i];
+            _pending.Push(() => argument.Accept(this));
+        }
+    }
+
     public void Visit(UnaryExpression node)
     {
         _pending.Push(() => ApplyUnary(node));
@@ -94,15 +139,79 @@ public sealed class Evaluator : IAstVisitor
         _pending.Push(() => node.Left.Accept(this));
     }
 
+    private void ExecuteBlock(BlockStatement block)
+    {
+        foreach (Statement statement in block.Statements)
+        {
+            statement.Accept(this);
+            if (_returned)
+            {
+                break;
+            }
+        }
+    }
+
+    private Dictionary<string, int> FindScope(string name)
+    {
+        return _scopes.First(scope => scope.ContainsKey(name));
+    }
+
     private int EvaluateExpression(Expression expression)
+    {
+        ExecuteExpression(expression);
+        return _values.Pop();
+    }
+
+    private void ExecuteExpression(Expression expression)
     {
         expression.Accept(this);
         while (_pending.TryPop(out Action? action))
         {
             action();
         }
+    }
 
-        return _values.Pop();
+    private void ApplyCall(CallExpression node)
+    {
+        int[] arguments = new int[node.Arguments.Count];
+        for (int i = arguments.Length - 1; i >= 0; --i)
+        {
+            arguments[i] = _values.Pop();
+        }
+
+        BuiltInFunction? builtIn = BuiltInFunction.Find(node.Name);
+        if (builtIn is not null)
+        {
+            try
+            {
+                _values.Push(builtIn.Invoke(arguments));
+            }
+            catch (OverflowException ex)
+            {
+                throw CreateRuntimeException(ex, node.Position);
+            }
+
+            return;
+        }
+
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        {
+            throw new RuntimeException("Call depth exceeded", node.Position);
+        }
+
+        // Вызов получает собственные локальные имена и стеки вычислений.
+        ProcedureDeclaration procedure = _procedures[node.Name];
+        Evaluator callee = new(_procedures, _input, _output);
+        for (int i = 0; i < arguments.Length; ++i)
+        {
+            callee._scopes.Peek().Add(procedure.Parameters[i].Name, arguments[i]);
+        }
+
+        procedure.Accept(callee);
+        if (callee._returnValue is int value)
+        {
+            _values.Push(value);
+        }
     }
 
     private void ApplyUnary(UnaryExpression node)

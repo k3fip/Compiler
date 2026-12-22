@@ -11,6 +11,7 @@ public class LexerTokensTest
         return new TheoryData<string, TokenType>
         {
             { "var", TokenType.Var },
+            { "const", TokenType.Const },
             { "record", TokenType.Record },
             { "int", TokenType.IntType },
             { "string", TokenType.StringType },

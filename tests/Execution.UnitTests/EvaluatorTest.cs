@@ -74,6 +74,41 @@ public class EvaluatorTest
         Assert.Equal("42" + output.NewLine, output.ToString());
     }
 
+    [Fact]
+    public void Keeps_parameters_and_arguments_after_source_lists_change()
+    {
+        List<Parameter> parameters = [new Parameter(7, "x")];
+        List<Expression> arguments = [new IntegerLiteralExpression(40, 8)];
+        ReturnStatement result = new(18, new VariableExpression(25, "x"));
+        ProcedureDeclaration function = new(0, "f", parameters, true, new BlockStatement(16, [result]));
+        PrintStatement print = new(32, new CallExpression(38, "f", arguments));
+        ProcedureDeclaration main = new(27, "main", new BlockStatement(30, [print]));
+        ProgramNode program = new(0, [function, main]);
+        parameters.Clear();
+        arguments.Clear();
+        using StringWriter output = new(CultureInfo.InvariantCulture);
+
+        Evaluator.Execute(program, TextReader.Null, output);
+
+        Assert.Equal("8" + output.NewLine, output.ToString());
+    }
+
+    [Fact]
+    public void Checks_constant_assignment_before_reading_input()
+    {
+        VariableDeclarationStatement constant = new(7, "n", true, new ReadIntegerExpression(24));
+        AssignmentStatement assignment = new(35, "n", new IntegerLiteralExpression(39, 2));
+        BlockStatement body = new(5, [constant, assignment]);
+        ProgramNode program = new(0, [new ProcedureDeclaration(0, "main", body)]);
+        using StringReader input = new("13");
+
+        SemanticException error = Assert.Throws<SemanticException>(
+            () => Evaluator.Execute(program, input, TextWriter.Null));
+
+        Assert.Equal(35, error.Position);
+        Assert.Equal("13", input.ReadLine());
+    }
+
     private static ProgramNode CreateProgram(Expression expression)
     {
         BlockStatement body = new(0, [new PrintStatement(0, expression)]);

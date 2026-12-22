@@ -8,6 +8,12 @@ public interface IAstVisitor
 
     void Visit(BlockStatement node);
 
+    void Visit(VariableDeclarationStatement node);
+
+    void Visit(AssignmentStatement node);
+
+    void Visit(ReturnStatement node);
+
     void Visit(PrintStatement node);
 
     void Visit(ExpressionStatement node);
@@ -15,6 +21,10 @@ public interface IAstVisitor
     void Visit(IntegerLiteralExpression node);
 
     void Visit(ReadIntegerExpression node);
+
+    void Visit(VariableExpression node);
+
+    void Visit(CallExpression node);
 
     void Visit(UnaryExpression node);
 

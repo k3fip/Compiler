@@ -31,6 +31,11 @@ public enum TokenType
     Var,
 
     /// <summary>
+    ///  Ключевое слово const.
+    /// </summary>
+    Const,
+
+    /// <summary>
     ///  Ключевое слово record.
     /// </summary>
     Record,
