@@ -2,12 +2,13 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 
 using Ast;
+
 using Lexing;
 
 namespace Parsing;
 
 /// <summary>
-///  Разбирает программу целиком. Строит абстрактное синтаксическое дерево
+///  Разбирает программу целиком. Строит абстрактное синтаксическое дерево.
 /// </summary>
 public sealed class Parser
 {
@@ -73,8 +74,9 @@ public sealed class Parser
         }
         else
         {
+            int position = _current.Position;
             Expression expression = ParseExpression();
-            statement = new ExpressionStatement(expression.Position, expression);
+            statement = new ExpressionStatement(position, expression);
         }
 
         Expect(TokenType.Semicolon, ";");

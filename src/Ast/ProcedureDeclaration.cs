@@ -1,5 +1,3 @@
-using System;
-
 namespace Ast;
 
 public sealed class ProcedureDeclaration : Declaration

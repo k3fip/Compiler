@@ -1,6 +1,3 @@
-using System;
-using System.Collections.Generic;
-
 namespace Ast;
 
 public sealed class BlockStatement : Statement
@@ -9,7 +6,7 @@ public sealed class BlockStatement : Statement
         : base(position)
     {
         ArgumentNullException.ThrowIfNull(statements);
-        Statements = statements;
+        Statements = Array.AsReadOnly(statements.ToArray());
     }
 
     public IReadOnlyList<Statement> Statements { get; }

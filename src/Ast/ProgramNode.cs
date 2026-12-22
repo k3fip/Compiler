@@ -1,6 +1,3 @@
-using System;
-using System.Collections.Generic;
-
 namespace Ast;
 
 public sealed class ProgramNode : AstNode
@@ -9,7 +6,7 @@ public sealed class ProgramNode : AstNode
         : base(position)
     {
         ArgumentNullException.ThrowIfNull(declarations);
-        Declarations = declarations;
+        Declarations = Array.AsReadOnly(declarations.ToArray());
     }
 
     public IReadOnlyList<Declaration> Declarations { get; }

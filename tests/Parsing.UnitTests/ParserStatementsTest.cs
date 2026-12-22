@@ -56,7 +56,18 @@ public class ParserStatementsTest
     }
 
     [Fact]
-    public void Emits_read_commands_without_requesting_input()
+    public void Tracks_statement_start_separately_from_operator_position()
+    {
+        ProgramNode program = ParserRunner.Parse("proc main() { (2 + 3); }");
+        ProcedureDeclaration procedure = Assert.IsType<ProcedureDeclaration>(Assert.Single(program.Declarations));
+        ExpressionStatement statement = Assert.IsType<ExpressionStatement>(Assert.Single(procedure.Body.Statements));
+
+        Assert.Equal(14, statement.Position);
+        Assert.Equal(17, statement.Expression.Position);
+    }
+
+    [Fact]
+    public void Builds_read_expressions_without_requesting_input()
     {
         const string source = "proc main() { readInt(); print(readInt()); }";
 

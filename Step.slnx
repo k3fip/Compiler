@@ -3,11 +3,13 @@
     <Project Path="src/Lexing/Lexing.csproj" />
     <Project Path="src/Parsing/Parsing.csproj" />
     <Project Path="src/Ast/Ast.csproj" />
+    <Project Path="src/Execution/Execution.csproj" />
     <Project Path="src/Interpreter/Interpreter.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Lexing.UnitTests/Lexing.UnitTests.csproj" />
     <Project Path="tests/Parsing.UnitTests/Parsing.UnitTests.csproj" />
+    <Project Path="tests/Execution.UnitTests/Execution.UnitTests.csproj" />
     <Project Path="tests/Interpreter.Tests/Interpreter.Tests.csproj" />
   </Folder>
 </Solution>
